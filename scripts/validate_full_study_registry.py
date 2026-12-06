@@ -143,6 +143,40 @@ def validate() -> list[str]:
                 f"(allowed: {sorted(ALLOWED_SOURCE_ROLES)})"
             )
 
+    # at most one primary analytical document per institution. A source
+    # becomes the institution's primary document either at registry time
+    # (source_role=primary_candidate) or after the later collection-stage
+    # decision (source_role=primary) -- either way, an institution must
+    # never carry two rows that both claim to be its primary document.
+    PRIMARY_ROLES = {"primary_candidate", "primary"}
+    primary_counts: dict[str, list[str]] = {}
+    for row in src_rows:
+        if row.get("source_role") in PRIMARY_ROLES:
+            primary_counts.setdefault(row.get("institution_id", ""), []).append(
+                row.get("source_id", "")
+            )
+    for institution_id, source_ids in primary_counts.items():
+        if len(source_ids) > 1:
+            errors.append(
+                f"institution_id={institution_id!r} has more than one primary source "
+                f"({sorted(source_ids)}); at most one primary_candidate/primary source "
+                "is allowed per institution"
+            )
+
+    # basic structural URL check -- every non-blank source's policy_url must
+    # be an http(s) URL. This is a format check only (no live network
+    # request is made here), per docs/candidate_discovery.md's own
+    # scheme/scope validation approach for sitemap URLs.
+    for row in src_rows:
+        sid = row.get("source_id")
+        if not sid:
+            continue
+        url = row.get("policy_url") or ""
+        if not (url.startswith("http://") or url.startswith("https://")):
+            errors.append(
+                f"source_id={sid!r} has a policy_url that is not a valid http(s) URL: " f"{url!r}"
+            )
+
     # empty header-only registries are valid at the scaffolding stage --
     # i.e. zero data rows is NOT an error.
 
@@ -183,7 +217,9 @@ def main() -> int:
         return 1
     print(
         "Phase 2 registry validation passed: headers correct, no duplicate ids, "
-        "no orphaned sources, no disallowed source_role values, pilot registry present."
+        "no orphaned sources, no disallowed source_role values, at most one primary "
+        "source per institution, policy_url values are well-formed http(s) URLs, "
+        "pilot registry present."
     )
     return 0
 
