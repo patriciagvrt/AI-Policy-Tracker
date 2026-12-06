@@ -7,8 +7,10 @@ config/universities.csv directly, except for one read-only check that the
 real registry files currently pass validation. As of the institution-registry
 population step, config/institutions_full.csv holds the 35 populated
 full-study institution rows (see tests/test_full_study_institutions_registry.py
-for content-level checks on those rows); config/sources_full.csv remains
-header-only until the source-registry population step.
+for content-level checks on those rows). As of the Iceland source-registry
+approval step, config/sources_full.csv holds the researcher-approved Iceland
+sources only (see tests/test_full_study_sources_registry.py for content-level
+checks on those rows); the other four countries' sources remain unpopulated.
 """
 
 from __future__ import annotations
@@ -125,6 +127,81 @@ def test_disallowed_source_role_is_rejected(tmp_path, monkeypatch):
 
     errors = validator.validate()
     assert any("disallowed source_role" in e for e in errors)
+
+
+def test_two_primary_sources_for_same_institution_is_rejected(tmp_path, monkeypatch):
+    inst = tmp_path / "institutions_full.csv"
+    src = tmp_path / "sources_full.csv"
+    pilot = tmp_path / "universities.csv"
+    inst_row = {h: "" for h in validator.REQUIRED_INSTITUTION_HEADERS}
+    inst_row["institution_id"] = "se_lu"
+    _write_csv(inst, validator.REQUIRED_INSTITUTION_HEADERS, [inst_row])
+
+    base_src_row = {h: "" for h in validator.REQUIRED_SOURCE_HEADERS}
+    base_src_row["institution_id"] = "se_lu"
+    base_src_row["source_role"] = "primary_candidate"
+    base_src_row["policy_url"] = "https://example.se/policy"
+    row_1 = dict(base_src_row, source_id="src_1")
+    row_2 = dict(base_src_row, source_id="src_2")
+    _write_csv(src, validator.REQUIRED_SOURCE_HEADERS, [row_1, row_2])
+    pilot.write_text("university_id\n")
+
+    monkeypatch.setattr(validator, "INSTITUTIONS_CSV", inst)
+    monkeypatch.setattr(validator, "SOURCES_CSV", src)
+    monkeypatch.setattr(validator, "REPO_ROOT", tmp_path)
+
+    errors = validator.validate()
+    assert any("more than one primary source" in e for e in errors)
+
+
+def test_one_primary_and_any_number_of_supplementary_is_allowed(tmp_path, monkeypatch):
+    inst = tmp_path / "institutions_full.csv"
+    src = tmp_path / "sources_full.csv"
+    (tmp_path / "config").mkdir()
+    pilot = tmp_path / "config" / "universities.csv"
+    inst_row = {h: "" for h in validator.REQUIRED_INSTITUTION_HEADERS}
+    inst_row["institution_id"] = "se_lu"
+    _write_csv(inst, validator.REQUIRED_INSTITUTION_HEADERS, [inst_row])
+
+    base_src_row = {h: "" for h in validator.REQUIRED_SOURCE_HEADERS}
+    base_src_row["institution_id"] = "se_lu"
+    base_src_row["policy_url"] = "https://example.se/policy"
+    primary_row = dict(base_src_row, source_id="src_primary", source_role="primary_candidate")
+    supp_row_1 = dict(base_src_row, source_id="src_supp_1", source_role="supplementary")
+    supp_row_2 = dict(base_src_row, source_id="src_supp_2", source_role="supplementary")
+    _write_csv(src, validator.REQUIRED_SOURCE_HEADERS, [primary_row, supp_row_1, supp_row_2])
+    pilot.write_text("university_id\n")
+
+    monkeypatch.setattr(validator, "INSTITUTIONS_CSV", inst)
+    monkeypatch.setattr(validator, "SOURCES_CSV", src)
+    monkeypatch.setattr(validator, "REPO_ROOT", tmp_path)
+
+    errors = validator.validate()
+    assert errors == []
+
+
+def test_non_http_policy_url_is_rejected(tmp_path, monkeypatch):
+    inst = tmp_path / "institutions_full.csv"
+    src = tmp_path / "sources_full.csv"
+    pilot = tmp_path / "universities.csv"
+    inst_row = {h: "" for h in validator.REQUIRED_INSTITUTION_HEADERS}
+    inst_row["institution_id"] = "se_lu"
+    _write_csv(inst, validator.REQUIRED_INSTITUTION_HEADERS, [inst_row])
+
+    src_row = {h: "" for h in validator.REQUIRED_SOURCE_HEADERS}
+    src_row["source_id"] = "src_1"
+    src_row["institution_id"] = "se_lu"
+    src_row["source_role"] = "supplementary"
+    src_row["policy_url"] = "ftp://example.se/policy.pdf"
+    _write_csv(src, validator.REQUIRED_SOURCE_HEADERS, [src_row])
+    pilot.write_text("university_id\n")
+
+    monkeypatch.setattr(validator, "INSTITUTIONS_CSV", inst)
+    monkeypatch.setattr(validator, "SOURCES_CSV", src)
+    monkeypatch.setattr(validator, "REPO_ROOT", tmp_path)
+
+    errors = validator.validate()
+    assert any("not a valid http(s) URL" in e for e in errors)
 
 
 def test_real_scaffolding_files_currently_pass():

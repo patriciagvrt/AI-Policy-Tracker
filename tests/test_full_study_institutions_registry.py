@@ -150,14 +150,11 @@ def test_governance_status_default_is_independent_except_documented_federation()
             assert row["governance_status"] == "independent", row
 
 
-def test_pilot_registry_and_sources_registry_untouched():
-    """This population step is institution-level only: config/sources_full.csv
-    must remain header-only, and the pilot config/universities.csv must still
-    exist untouched."""
-    sources_csv = REPO_ROOT / "config" / "sources_full.csv"
-    with sources_csv.open(newline="", encoding="utf-8") as f:
-        rows = list(csv.DictReader(f))
-    assert rows == [], "sources_full.csv should still be header-only at this stage"
-
+def test_pilot_registry_untouched():
+    """The pilot config/universities.csv must still exist untouched by any of
+    the Phase 2 registry population or source-approval steps. Content-level
+    checks on config/sources_full.csv itself live in
+    tests/test_full_study_sources_registry.py -- as of the Iceland
+    source-registry approval step it is no longer header-only."""
     pilot_csv = REPO_ROOT / "config" / "universities.csv"
     assert pilot_csv.exists()
